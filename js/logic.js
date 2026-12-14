@@ -1,0 +1,65 @@
+(function (root) {
+  const defaults = Object.freeze({
+    safeDays: 10,
+    watchDays: 6,
+    nearDays: 3,
+    urgentDays: 2,
+    watchDiscount: 5,
+    nearDiscount: 15,
+    urgentDiscount: 30
+  });
+
+  function expiryStatus(daysLeft, rules = defaults) {
+    if (!Number.isFinite(daysLeft)) throw new TypeError("daysLeft must be a number");
+    if (daysLeft < 0) return "expired";
+    if (daysLeft <= rules.urgentDays) return "urgent";
+    if (daysLeft < rules.watchDays) return "near";
+    if (daysLeft <= rules.safeDays) return "watch";
+    return "safe";
+  }
+
+  function daysUntil(expiry, today = new Date()) {
+    const date = new Date(`${expiry}T00:00:00`);
+    if (Number.isNaN(date.getTime())) throw new TypeError("expiry must be a valid date");
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    return Math.floor((date.getTime() - start.getTime()) / 86400000);
+  }
+
+  function discountPercent(status, rules = defaults) {
+    if (status === "watch") return rules.watchDiscount;
+    if (status === "near") return rules.nearDiscount;
+    if (status === "urgent") return rules.urgentDiscount;
+    return 0;
+  }
+
+  function discountedPrice(price, status, rules = defaults) {
+    if (!Number.isFinite(price) || price < 0) throw new TypeError("price must be a non-negative number");
+    return Math.round(price * (100 - discountPercent(status, rules))) / 100;
+  }
+
+  function isBelowCost(price, cost) {
+    if (!Number.isFinite(price) || !Number.isFinite(cost)) throw new TypeError("price and cost must be numbers");
+    return price < cost;
+  }
+
+  function validPositiveNumber(value) {
+    return Number.isFinite(Number(value)) && Number(value) > 0;
+  }
+
+  function validateRules(rules) {
+    const thresholds = [rules.safeDays, rules.watchDays, rules.nearDays, rules.urgentDays];
+    const discounts = [rules.watchDiscount, rules.nearDiscount, rules.urgentDiscount];
+    return thresholds.every(Number.isInteger) &&
+      rules.safeDays > rules.watchDays &&
+      rules.watchDays > rules.nearDays &&
+      rules.nearDays > rules.urgentDays &&
+      rules.urgentDays >= 0 &&
+      discounts.every(value => Number.isFinite(value) && value >= 0 && value <= 100) &&
+      rules.watchDiscount <= rules.nearDiscount &&
+      rules.nearDiscount <= rules.urgentDiscount;
+  }
+
+  const api = { defaults, expiryStatus, daysUntil, discountPercent, discountedPrice, isBelowCost, validPositiveNumber, validateRules };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.StockLogic = api;
+})(globalThis);

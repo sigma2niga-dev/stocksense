@@ -1,0 +1,45 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const logic = require("../js/logic.js");
+
+test("expiry statuses use the documented day boundaries", () => {
+  assert.equal(logic.expiryStatus(11), "safe");
+  assert.equal(logic.expiryStatus(10), "watch");
+  assert.equal(logic.expiryStatus(6), "watch");
+  assert.equal(logic.expiryStatus(5), "near");
+  assert.equal(logic.expiryStatus(3), "near");
+  assert.equal(logic.expiryStatus(2), "urgent");
+  assert.equal(logic.expiryStatus(0), "urgent");
+  assert.equal(logic.expiryStatus(-1), "expired");
+});
+
+test("discounts match each active status and never discount expired stock", () => {
+  assert.equal(logic.discountPercent("safe"), 0);
+  assert.equal(logic.discountPercent("watch"), 5);
+  assert.equal(logic.discountPercent("near"), 15);
+  assert.equal(logic.discountPercent("urgent"), 30);
+  assert.equal(logic.discountPercent("expired"), 0);
+  assert.equal(logic.discountedPrice(10, "urgent"), 7);
+});
+
+test("expiry rules can be customized", () => {
+  const rules = { ...logic.defaults, safeDays: 20, watchDays: 12, nearDays: 5, urgentDays: 1 };
+  assert.equal(logic.expiryStatus(20, rules), "watch");
+  assert.equal(logic.expiryStatus(11, rules), "near");
+  assert.equal(logic.expiryStatus(4, rules), "near");
+  assert.equal(logic.expiryStatus(1, rules), "urgent");
+});
+
+test("below-cost prices are identified and positive quantities validated", () => {
+  assert.equal(logic.isBelowCost(9, 10), true);
+  assert.equal(logic.isBelowCost(10, 10), false);
+  assert.equal(logic.validPositiveNumber("0.5"), true);
+  assert.equal(logic.validPositiveNumber("0"), false);
+  assert.equal(logic.validPositiveNumber("no"), false);
+});
+
+test("custom expiry rules must be ordered and discounts stay within 0 to 100", () => {
+  assert.equal(logic.validateRules(logic.defaults), true);
+  assert.equal(logic.validateRules({ ...logic.defaults, urgentDays: 3 }), false);
+  assert.equal(logic.validateRules({ ...logic.defaults, nearDiscount: 101 }), false);
+});
