@@ -59,7 +59,44 @@
       rules.nearDiscount <= rules.urgentDiscount;
   }
 
-  const api = { defaults, expiryStatus, daysUntil, discountPercent, discountedPrice, isBelowCost, validPositiveNumber, validateRules };
+  function summarizeFinance(products = [], orders = [], entries = [], rules = defaults) {
+    const inventory = products.reduce((totals, product) => {
+      let quantity = 0;
+      let saleableQuantity = 0;
+      for (const batch of product.batches || []) {
+        const batchQuantity = Number(batch.quantity) || 0;
+        quantity += batchQuantity;
+        if (!batch.expiry || expiryStatus(daysUntil(batch.expiry), rules) !== "expired") {
+          saleableQuantity += batchQuantity;
+        }
+      }
+      const cost = Number(product.cost) || 0;
+      const price = Number(product.price) || 0;
+      totals.stockAtCost += quantity * cost;
+      totals.potentialSales += saleableQuantity * price;
+      totals.estimatedMargin += saleableQuantity * (price - cost);
+      return totals;
+    }, { stockAtCost: 0, potentialSales: 0, estimatedMargin: 0 });
+
+    const productsById = new Map(products.map(product => [product.id, product]));
+    const committedPurchases = orders.reduce((sum, order) => {
+      if (order.status !== "open") return sum;
+      const remaining = Math.max(0, Number(order.quantity) - (Number(order.receivedQuantity) || 0));
+      const unitCost = Number(order.unitCost ?? productsById.get(order.productId)?.cost) || 0;
+      return sum + remaining * unitCost;
+    }, 0);
+
+    const recordedPurchases = entries
+      .filter(entry => entry.type === "receipt")
+      .reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+    const supplierReturnValue = entries
+      .filter(entry => entry.type === "supplierReturn")
+      .reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+
+    return { ...inventory, committedPurchases, recordedPurchases, supplierReturnValue };
+  }
+
+  const api = { defaults, expiryStatus, daysUntil, discountPercent, discountedPrice, isBelowCost, validPositiveNumber, validateRules, summarizeFinance };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.StockLogic = api;
 })(globalThis);

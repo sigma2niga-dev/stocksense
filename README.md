@@ -3,6 +3,13 @@
 Expiry-first stock tracking for supermarkets. The app is plain HTML, CSS, and
 JavaScript and has no build step.
 
+The Supply Chain screen brings stock, suppliers, purchase orders, receiving,
+and supplier returns together. Receiving can be recorded in multiple batches
+with their own expiry dates. The Finance screen summarizes stock cost, open
+purchase commitments, received-goods cost, and supplier-return stock value.
+These are local estimates and receipt records, not bills, payments, refunds,
+or accounting entries. There is no live Odoo or other ERP connection.
+
 ## Run it
 
 Open `index.html` in a recent browser, or serve this folder from a static web

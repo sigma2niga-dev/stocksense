@@ -7,8 +7,8 @@
   const dialogFields = document.getElementById("dialog-fields");
   const toast = document.getElementById("toast");
   const roles = ["manager", "assistantManager", "employee"];
-  const views = ["dashboard", "products", "scan", "suppliers", "orders", "returns", "finance", "activity", "settings"];
-  const navigationIcons = { dashboard: "🏠", products: "📦", scan: "▦", suppliers: "🚚", orders: "🧾", returns: "↩️", finance: "💰", activity: "📋", settings: "⚙️" };
+  const views = ["dashboard", "supplyChain", "products", "scan", "suppliers", "orders", "returns", "finance", "activity", "settings"];
+  const navigationIcons = { dashboard: "🏠", supplyChain: "🚚", products: "📦", scan: "▦", suppliers: "🚚", orders: "🧾", returns: "↩️", finance: "💰", activity: "📋", settings: "⚙️" };
   let language = localStorage.getItem("stocksense:language") || "en";
   let authMode = "signin";
   let view = "dashboard";
@@ -79,6 +79,28 @@
       details
     });
     dataset.activities = dataset.activities.slice(0, 250);
+  }
+
+  function normalizeDataset() {
+    if (!Array.isArray(dataset.orders)) dataset.orders = [];
+    if (!Array.isArray(dataset.financialEntries)) dataset.financialEntries = [];
+    for (const order of dataset.orders) {
+      if (!Number.isFinite(Number(order.receivedQuantity))) order.receivedQuantity = order.status === "received" ? Number(order.quantity) || 0 : 0;
+    }
+  }
+
+  function recordFinanceEntry(type, product, supplierName, quantity, unitCost, sourceId) {
+    dataset.financialEntries.unshift({
+      id: crypto.randomUUID(),
+      type,
+      productName: product.name,
+      supplierName,
+      quantity,
+      unitCost,
+      value: quantity * unitCost,
+      sourceId,
+      at: new Date().toISOString()
+    });
   }
 
   function field(name, labelKey, type = "text", required = true, value = "", extra = "") {
@@ -175,6 +197,26 @@
       ${approvalPanel}<p class="footnote">${text("localOnly")}</p>`);
   }
 
+  function renderSupplyChain() {
+    const summary = window.StockLogic.summarizeFinance(dataset.products, dataset.orders, dataset.financialEntries);
+    const openOrders = dataset.orders.filter(order => order.status === "open");
+    const pendingUnits = openOrders.reduce((sum, order) => sum + Math.max(0, order.quantity - (order.receivedQuantity || 0)), 0);
+    const atRisk = allBatches().filter(item => item.status === "urgent" || item.status === "expired").length;
+    renderShell(`<section class="grid">
+      <div class="metric"><strong>${dataset.suppliers.length}</strong><span>${text("suppliersCount")}</span></div>
+      <div class="metric"><strong>${openOrders.length}</strong><span>${text("openOrders")}</span></div>
+      <div class="metric"><strong>${pendingUnits}</strong><span>${text("pendingUnits")}</span></div>
+      <div class="metric"><strong>${atRisk}</strong><span>${text("urgentBatches")}</span></div>
+      <div class="metric"><strong>${currency(summary.committedPurchases)}</strong><span>${text("committedPurchases")}</span></div>
+    </section><section class="panel" style="margin-top:1rem"><div class="panel-heading"><h2>${text("supplyChain")}</h2></div>
+      <div class="top-actions">
+        <button class="button secondary" data-view="products">📦 ${text("products")}</button>
+        <button class="button secondary" data-view="orders">🧾 ${text("orders")}</button>
+        ${can.manageSuppliers ? `<button class="button secondary" data-view="suppliers">🚚 ${text("suppliers")}</button>` : ""}
+        ${can.manageReturns ? `<button class="button secondary" data-view="returns">↩️ ${text("returns")}</button>` : ""}
+      </div><p class="footnote">${text("receivingNote")}</p></section>`);
+  }
+
   function renderProducts() {
     const rows = allBatches().map(item => {
       const approved = item.batch.discountApproved;
@@ -217,10 +259,15 @@
   function renderOrders() {
     const list = dataset.orders.map(order => {
       const product = dataset.products.find(item => item.id === order.productId);
+      const receivedQuantity = Number(order.receivedQuantity) || 0;
+      const remainingQuantity = Math.max(0, order.quantity - receivedQuantity);
+      const unitCost = Number(order.unitCost ?? product?.cost) || 0;
       return `<div class="card-row"><div><strong>${text("orderNumber")} #${esc(order.number)} · ${esc(product?.name || text("unknown"))}</strong>
-        <p>${text("quantity")}: ${esc(order.quantity)} · ${text("supplier")}: ${esc(dataset.suppliers.find(item => item.id === order.supplierId)?.name || text("unknown"))}</p>
+        <p>${text("supplier")}: ${esc(dataset.suppliers.find(item => item.id === order.supplierId)?.name || text("unknown"))}</p>
+        <p>${text("orderedQty")}: ${esc(order.quantity)} · ${text("receivedQty")}: ${esc(receivedQuantity)} · ${text("remainingQty")}: ${esc(remainingQuantity)}</p>
+        <p>${text("expectedCost")}: ${currency(remainingQuantity * unitCost)}</p>
         <span class="badge">${text(order.status === "received" ? "received" : "open")}</span></div>
-        ${order.status === "open" && can.receiveGoods ? `<button class="button primary small" data-action="receive" data-id="${esc(order.id)}">${text("receiveGoods")}</button>` : ""}</div>`;
+        ${order.status === "open" && remainingQuantity > 0 && can.receiveGoods ? `<button class="button primary small" data-action="receive" data-id="${esc(order.id)}">${text("receiveGoods")}</button>` : ""}</div>`;
     }).join("");
     renderShell(`<section class="panel"><div class="panel-heading"><h2>${text("orders")}</h2>
       ${can.manageOrders ? `<button class="button primary" data-action="create-order">＋ ${text("createOrder")}</button>` : ""}</div>
@@ -237,15 +284,35 @@
   }
 
   function renderFinance() {
+    const summary = window.StockLogic.summarizeFinance(dataset.products, dataset.orders, dataset.financialEntries);
     const rows = dataset.products.map(product => {
       const quantity = product.batches.reduce((sum, batch) => sum + batch.quantity, 0);
       return `<tr><td>${esc(product.name)}</td><td>${quantity}</td><td>${currency(quantity * product.cost)}</td>
         <td>${currency(quantity * product.price)}</td><td>${currency(quantity * (product.price - product.cost))}</td></tr>`;
     }).join("");
+    const entries = dataset.financialEntries.slice().sort((a, b) => b.at.localeCompare(a.at)).map(entry =>
+      `<tr><td>${esc(new Date(entry.at).toLocaleDateString())}</td>
+        <td>${text(entry.type === "receipt" ? "goodsReceipt" : "supplierReturns")}</td>
+        <td>${esc(entry.productName)}</td><td>${esc(entry.supplierName)}</td>
+        <td>${esc(entry.quantity)}</td><td>${currency(entry.value)}</td></tr>`
+    ).join("");
     renderShell(`<section class="panel"><div class="panel-heading"><h2>${text("finance")}</h2>
       <button class="button secondary" data-action="export">${text("exportCsv")}</button></div>
+      <div class="grid">
+        <div class="metric"><strong>${currency(summary.stockAtCost)}</strong><span>${text("inventoryAtCost")}</span></div>
+        <div class="metric"><strong>${currency(summary.potentialSales)}</strong><span>${text("potentialSales")}</span></div>
+        <div class="metric"><strong>${currency(summary.estimatedMargin)}</strong><span>${text("estimatedGrossMargin")}</span></div>
+        <div class="metric"><strong>${currency(summary.committedPurchases)}</strong><span>${text("committedPurchases")}</span></div>
+        <div class="metric"><strong>${currency(summary.recordedPurchases)}</strong><span>${text("recordedPurchases")}</span></div>
+        <div class="metric"><strong>${currency(summary.supplierReturnValue)}</strong><span>${text("supplierReturnValue")}</span></div>
+      </div>
+      <p class="notice">${text("financeDisclaimer")} ${text("returnValueDisclaimer")}</p>
+      <h3>${text("inventoryBreakdown")}</h3>
       <div class="table-wrap"><table><thead><tr><th>${text("productName")}</th><th>${text("unitsOnHand")}</th><th>${text("stockValue")}</th><th>${text("sellingPrice")}</th><th>${text("margin")}</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="5">${text("noItems")}</td></tr>`}</tbody></table></div>
+      <h3>${text("financeHistory")}</h3>
+      <div class="table-wrap"><table><thead><tr><th>${text("date")}</th><th>${text("status")}</th><th>${text("productName")}</th><th>${text("supplier")}</th><th>${text("quantity")}</th><th>${text("amount")}</th></tr></thead>
+      <tbody>${entries || `<tr><td colspan="6">${text("noFinanceEntries")}</td></tr>`}</tbody></table></div>
       <p class="footnote">${text("localOnly")}</p></section>`);
   }
 
@@ -273,12 +340,13 @@
   function render() {
     if (!dataset || !user) return renderAuth();
     if (!views.includes(view)) view = "dashboard";
-    const renderers = { dashboard: renderDashboard, products: renderProducts, scan: renderScan, suppliers: renderSuppliers, orders: renderOrders, returns: renderReturns, finance: renderFinance, activity: renderActivity, settings: renderSettings };
+    const renderers = { dashboard: renderDashboard, supplyChain: renderSupplyChain, products: renderProducts, scan: renderScan, suppliers: renderSuppliers, orders: renderOrders, returns: renderReturns, finance: renderFinance, activity: renderActivity, settings: renderSettings };
     renderers[view]();
   }
 
   function openForm(type, id = "") {
     const product = dataset.products.find(item => item.id === id);
+    const order = dataset.orders.find(item => item.id === id);
     const suppliers = dataset.suppliers.map(item => ({ value: item.id, label: item.name }));
     const products = dataset.products.map(item => ({ value: item.id, label: item.name }));
     let title;
@@ -312,8 +380,9 @@
         break;
       case "receive":
         if (!can.receiveGoods) throw new Error("permissionDenied");
+        if (!order || order.status !== "open") throw new Error("fillRequired");
         title = text("receiveGoods");
-        fields = field("quantity", "quantity", "number", true, "", ' min="1" step="1"') + field("expiry", "expiryDate", "date");
+        fields = field("quantity", "quantity", "number", true, Math.max(0, order.quantity - (order.receivedQuantity || 0)), ' min="1" step="1"') + field("expiry", "expiryDate", "date");
         break;
       case "return":
         if (!can.manageReturns) throw new Error("permissionDenied");
@@ -378,6 +447,7 @@
       if (values.password !== values.confirmPassword) throw new Error("passwordsMismatch");
       const result = await window.StockStore.register(values);
       dataset = result.dataset;
+      normalizeDataset();
       user = result.user;
       recordActivity(text("signupSuccess"));
       save();
@@ -385,6 +455,7 @@
     } else {
       const result = await window.StockStore.signIn(values);
       dataset = result.dataset;
+      normalizeDataset();
       user = result.user;
       showToast(text("loginSuccess"));
     }
@@ -448,7 +519,17 @@
         if (!supplier) throw new Error("fillRequired");
         const quantity = positive(required(form, "quantity"));
         const expiry = required(form, "expiry");
-        dataset.orders.push({ id: crypto.randomUUID(), number: String(dataset.orders.length + 1).padStart(4, "0"), supplierId: supplier.id, productId: product.id, quantity, expiry, status: "open" });
+        dataset.orders.push({
+          id: crypto.randomUUID(),
+          number: String(dataset.orders.length + 1).padStart(4, "0"),
+          supplierId: supplier.id,
+          productId: product.id,
+          quantity,
+          receivedQuantity: 0,
+          unitCost: Number(product.cost) || 0,
+          expiry,
+          status: "open"
+        });
         recordActivity(text("createOrder"), product.name);
         break;
       }
@@ -458,9 +539,14 @@
         if (!order || order.status !== "open") throw new Error("fillRequired");
         const product = productById(order.productId);
         const quantity = positive(required(form, "quantity"));
+        const remainingQuantity = Math.max(0, order.quantity - (order.receivedQuantity || 0));
+        if (quantity > remainingQuantity) throw new Error("invalidNumber");
         addBatch(product, quantity, required(form, "expiry"));
-        order.status = "received";
-        order.receivedQuantity = quantity;
+        order.receivedQuantity = (order.receivedQuantity || 0) + quantity;
+        if (order.receivedQuantity >= order.quantity) order.status = "received";
+        const supplier = dataset.suppliers.find(item => item.id === order.supplierId);
+        const unitCost = Number(order.unitCost ?? product.cost) || 0;
+        recordFinanceEntry("receipt", product, supplier?.name || text("unknown"), quantity, unitCost, order.id);
         recordActivity(text("receiveGoods"), product.name);
         showToast(text("receivedSuccess"));
         break;
@@ -484,6 +570,7 @@
           id: crypto.randomUUID(), productName: product.name, supplierName: supplier?.name || text("unknown"),
           quantity, reason: required(form, "reason"), at: new Date().toISOString()
         });
+        recordFinanceEntry("supplierReturn", product, supplier?.name || text("unknown"), quantity, Number(product.cost) || 0, dataset.returns[0].id);
         recordActivity(text("recordReturn"), product.name);
         showToast(text("returnSuccess"));
         break;
@@ -564,15 +651,33 @@
   }
 
   function downloadCsv() {
-    const rows = [[text("barcode"), text("productName"), text("quantity"), text("expiryDate"), text("costPrice"), text("sellingPrice"), text("status")]];
-    for (const { product, batch, status } of allBatches()) {
-      rows.push([product.barcode, product.name, batch.quantity, batch.expiry, product.cost, product.price, text(status)]);
+    let rows;
+    let filename;
+    if (view === "finance") {
+      rows = [[text("date"), text("status"), text("productName"), text("supplier"), text("quantity"), text("amount")]];
+      for (const entry of dataset.financialEntries) {
+        rows.push([
+          new Date(entry.at).toISOString(),
+          text(entry.type === "receipt" ? "goodsReceipt" : "supplierReturns"),
+          entry.productName,
+          entry.supplierName,
+          entry.quantity,
+          entry.value
+        ]);
+      }
+      filename = "stocksense-finance.csv";
+    } else {
+      rows = [[text("barcode"), text("productName"), text("quantity"), text("expiryDate"), text("costPrice"), text("sellingPrice"), text("status")]];
+      for (const { product, batch, status } of allBatches()) {
+        rows.push([product.barcode, product.name, batch.quantity, batch.expiry, product.cost, product.price, text(status)]);
+      }
+      filename = "stocksense-inventory.csv";
     }
     const csv = rows.map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "stocksense-inventory.csv";
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -686,6 +791,7 @@
     const saved = window.StockStore.getSession();
     if (saved) {
       dataset = saved.dataset;
+      normalizeDataset();
       user = saved.user;
     }
     render();

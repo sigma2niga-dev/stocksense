@@ -18,6 +18,7 @@
       suppliers: [],
       orders: [],
       returns: [],
+      financialEntries: [],
       activities: [],
       pendingPrices: [],
       rules: { ...root.StockLogic.defaults }

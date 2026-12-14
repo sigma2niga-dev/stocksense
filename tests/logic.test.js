@@ -43,3 +43,27 @@ test("custom expiry rules must be ordered and discounts stay within 0 to 100", (
   assert.equal(logic.validateRules({ ...logic.defaults, urgentDays: 3 }), false);
   assert.equal(logic.validateRules({ ...logic.defaults, nearDiscount: 101 }), false);
 });
+
+test("finance summary separates inventory, open purchase commitments, receipts, and returns", () => {
+  const products = [
+    { id: "milk", cost: 5, price: 8, batches: [{ quantity: 4, expiry: "2100-01-01" }] },
+    { id: "bread", cost: 2, price: 3, batches: [{ quantity: 3, expiry: "2100-01-01" }, { quantity: 2, expiry: "2000-01-01" }] }
+  ];
+  const orders = [
+    { productId: "milk", quantity: 10, receivedQuantity: 4, unitCost: 5, status: "open" },
+    { productId: "bread", quantity: 2, unitCost: 2, status: "received" }
+  ];
+  const entries = [
+    { type: "receipt", value: 20 },
+    { type: "supplierReturn", value: 5 }
+  ];
+
+  assert.deepEqual(logic.summarizeFinance(products, orders, entries), {
+    stockAtCost: 30,
+    potentialSales: 41,
+    estimatedMargin: 15,
+    committedPurchases: 30,
+    recordedPurchases: 20,
+    supplierReturnValue: 5
+  });
+});
