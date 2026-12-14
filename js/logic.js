@@ -63,20 +63,30 @@
     const inventory = products.reduce((totals, product) => {
       let quantity = 0;
       let saleableQuantity = 0;
+      const cost = Number(product.cost) || 0;
+      const price = Number(product.price) || 0;
       for (const batch of product.batches || []) {
         const batchQuantity = Number(batch.quantity) || 0;
         quantity += batchQuantity;
         if (!batch.expiry || expiryStatus(daysUntil(batch.expiry), rules) !== "expired") {
           saleableQuantity += batchQuantity;
+          const discount = Math.min(100, Math.max(0, Number(batch.discountApproved) || 0));
+          const discountedPrice = price * (100 - discount) / 100;
+          totals.discountedPotentialSales += batchQuantity * discountedPrice;
+          totals.estimatedDiscountedMargin += batchQuantity * (discountedPrice - cost);
         }
       }
-      const cost = Number(product.cost) || 0;
-      const price = Number(product.price) || 0;
       totals.stockAtCost += quantity * cost;
       totals.potentialSales += saleableQuantity * price;
       totals.estimatedMargin += saleableQuantity * (price - cost);
       return totals;
-    }, { stockAtCost: 0, potentialSales: 0, estimatedMargin: 0 });
+    }, {
+      stockAtCost: 0,
+      potentialSales: 0,
+      estimatedMargin: 0,
+      discountedPotentialSales: 0,
+      estimatedDiscountedMargin: 0
+    });
 
     const productsById = new Map(products.map(product => [product.id, product]));
     const committedPurchases = orders.reduce((sum, order) => {
@@ -92,8 +102,11 @@
     const supplierReturnValue = entries
       .filter(entry => entry.type === "supplierReturn")
       .reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
+    const writeOffValue = entries
+      .filter(entry => entry.type === "writeOff")
+      .reduce((sum, entry) => sum + (Number(entry.value) || 0), 0);
 
-    return { ...inventory, committedPurchases, recordedPurchases, supplierReturnValue };
+    return { ...inventory, committedPurchases, recordedPurchases, supplierReturnValue, writeOffValue };
   }
 
   const api = { defaults, expiryStatus, daysUntil, discountPercent, discountedPrice, isBelowCost, validPositiveNumber, validateRules, summarizeFinance };

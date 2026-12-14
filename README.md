@@ -3,12 +3,21 @@
 Expiry-first stock tracking for supermarkets. The app is plain HTML, CSS, and
 JavaScript and has no build step.
 
+The main pages are Dashboard, Add product, Product inventory, Expiry alerts,
+Discount recommendations, and Reports, followed by the Supply Chain and
+Finance tools. Product entry supports a separate product ID and scanned or
+typed barcode; shelf-life, expiry status, and discount suggestions update from
+the expiry date. Inventory can be searched and filtered by expiry status.
+
 The Supply Chain screen brings stock, suppliers, purchase orders, receiving,
 and supplier returns together. Receiving can be recorded in multiple batches
 with their own expiry dates. The Finance screen summarizes stock cost, open
 purchase commitments, received-goods cost, and supplier-return stock value.
-These are local estimates and receipt records, not bills, payments, refunds,
-or accounting entries. There is no live Odoo or other ERP connection.
+It also shows estimates after approved discounts and manager-recorded expired
+stock write-offs. Supplier-return statuses are entered manually for tracking;
+they do not initiate supplier contact or a refund. These are local estimates
+and stock records, not bills, payments, or accounting entries. There is no
+live Odoo or other ERP connection.
 
 ## Run it
 

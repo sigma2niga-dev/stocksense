@@ -62,8 +62,36 @@ test("finance summary separates inventory, open purchase commitments, receipts, 
     stockAtCost: 30,
     potentialSales: 41,
     estimatedMargin: 15,
+    discountedPotentialSales: 41,
+    estimatedDiscountedMargin: 15,
     committedPurchases: 30,
     recordedPurchases: 20,
-    supplierReturnValue: 5
+    supplierReturnValue: 5,
+    writeOffValue: 0
+  });
+});
+
+test("finance estimates approved discounts and records expired-stock write-offs", () => {
+  const products = [{
+    id: "milk",
+    cost: 2,
+    price: 10,
+    batches: [
+      { quantity: 3, expiry: "2100-01-01", discountApproved: 10 },
+      { quantity: 5, expiry: "2000-01-01", discountApproved: 50 }
+    ]
+  }];
+  const entries = [{ type: "writeOff", value: 4 }];
+
+  assert.deepEqual(logic.summarizeFinance(products, [], entries), {
+    stockAtCost: 16,
+    potentialSales: 30,
+    estimatedMargin: 24,
+    discountedPotentialSales: 27,
+    estimatedDiscountedMargin: 21,
+    committedPurchases: 0,
+    recordedPurchases: 0,
+    supplierReturnValue: 0,
+    writeOffValue: 4
   });
 });
