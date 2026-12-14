@@ -85,6 +85,51 @@
     return { dataset, user };
   }
 
+  async function ensureDemoAccount() {
+    const company = "Demo Market";
+    const dataset = readCompany(company) || emptyDataset(company);
+    if (!dataset.users.some(user => user.username === "demo")) {
+      const salt = root.crypto.randomUUID();
+      dataset.users.push({
+        fullName: "Demo Manager",
+        employeeId: "emp001",
+        username: "demo",
+        role: "manager",
+        salt,
+        passwordHash: await passwordDigest("demo123", salt)
+      });
+    }
+
+    if (dataset.products.length === 0) {
+      const today = new Date();
+      const expiry = days => {
+        const date = new Date(today);
+        date.setDate(date.getDate() + days);
+        return date.toISOString().slice(0, 10);
+      };
+      const supplierId = root.crypto.randomUUID();
+      dataset.suppliers = [{
+        id: supplierId,
+        name: "Fresh Foods Wholesale",
+        phone: "555-0100",
+        email: "orders@example.com"
+      }];
+      dataset.products = [
+        { id: root.crypto.randomUUID(), barcode: "890100000001", name: "Whole Milk", category: "Dairy", price: 70, cost: 55, batches: [{ id: root.crypto.randomUUID(), quantity: 24, expiry: expiry(12), discountApproved: 0 }] },
+        { id: root.crypto.randomUUID(), barcode: "890100000002", name: "Fresh Bread", category: "Bakery", price: 45, cost: 28, batches: [{ id: root.crypto.randomUUID(), quantity: 18, expiry: expiry(2), discountApproved: 0 }] },
+        { id: root.crypto.randomUUID(), barcode: "890100000003", name: "Strawberries", category: "Produce", price: 180, cost: 120, batches: [{ id: root.crypto.randomUUID(), quantity: 10, expiry: expiry(-1), discountApproved: 0 }] }
+      ];
+      dataset.activities = [{
+        id: root.crypto.randomUUID(),
+        at: today.toISOString(),
+        user: "Demo Manager",
+        message: "Demo company data loaded.",
+        details: ""
+      }];
+    }
+    save(dataset);
+  }
+
   function setSession(company, username) {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ company, username }));
   }
@@ -106,5 +151,5 @@
     localStorage.removeItem(SESSION_KEY);
   }
 
-  root.StockStore = { readCompany, save, register, signIn, getSession, clearSession };
+  root.StockStore = { readCompany, save, register, signIn, ensureDemoAccount, getSession, clearSession };
 })(globalThis);

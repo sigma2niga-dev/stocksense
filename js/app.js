@@ -105,10 +105,11 @@
         field("fullName", "fullName") + field("employeeId", "employeeId") +
         field("username", "username") + field("password", "password", "password") +
         field("confirmPassword", "confirmPassword", "password")
-      : field("company", "company") +
-        selectField("role", "role", roles.map(role => ({ value: role, label: text(role) }))) +
-        field("employeeId", "employeeId") + field("username", "username") +
-        field("password", "password", "password");
+      : field("company", "company", "text", true, "Demo Market") +
+        selectField("role", "role", roles.map(role => ({ value: role, label: text(role) })), true, "manager") +
+        field("employeeId", "employeeId", "text", true, "EMP001") +
+        field("username", "username", "text", true, "demo") +
+        field("password", "password", "password", true, "demo123");
     root.innerHTML = `<main class="welcome"><section class="welcome-card">
       <div class="top-actions">${languageSelector()}</div>
       <h1>📦 ${text("appName")}</h1><p>${text("tagline")}</p>
@@ -675,10 +676,20 @@
   document.querySelectorAll("[data-i18n]").forEach(node => {
     node.textContent = text(node.dataset.i18n);
   });
-  const saved = window.StockStore.getSession();
-  if (saved) {
-    dataset = saved.dataset;
-    user = saved.user;
+
+  async function initialize() {
+    try {
+      await window.StockStore.ensureDemoAccount();
+    } catch (error) {
+      console.error("Could not seed the demo account.", error);
+    }
+    const saved = window.StockStore.getSession();
+    if (saved) {
+      dataset = saved.dataset;
+      user = saved.user;
+    }
+    render();
   }
-  render();
+
+  initialize();
 })();
