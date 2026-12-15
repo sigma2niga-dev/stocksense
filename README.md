@@ -8,6 +8,11 @@ Discount recommendations, and Reports, followed by the Supply Chain and
 Finance tools. Product entry supports a separate product ID and scanned or
 typed barcode; shelf-life, expiry status, and discount suggestions update from
 the expiry date. Inventory can be searched and filtered by expiry status.
+Managers can import product CSV files with product ID, barcode/PLU, name,
+quantity, selling price or MRP, manufacturing date, and expiry date. Cost price
+is optional; when it is missing, cost-based finance totals remain unavailable
+and price or discount approvals wait until a real cost is entered. Convert
+Excel workbooks to CSV before importing.
 
 The Supply Chain screen brings stock, suppliers, purchase orders, receiving,
 and supplier returns together. Receiving can be recorded in multiple batches

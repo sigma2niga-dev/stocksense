@@ -38,6 +38,30 @@ test("below-cost prices are identified and positive quantities validated", () =>
   assert.equal(logic.validPositiveNumber("no"), false);
 });
 
+test("CSV parsing handles quoted commas and escaped quotes", () => {
+  assert.deepEqual(logic.parseCsv('Product,Note\r\n"Bread, milk","say ""fresh"""\r\n'), [
+    ["Product", "Note"],
+    ["Bread, milk", 'say "fresh"']
+  ]);
+  assert.throws(() => logic.parseCsv('"unfinished'), { message: "invalidImportFile" });
+});
+
+test("unknown costs stay unavailable in finance estimates", () => {
+  assert.equal(logic.hasKnownCost(null), false);
+  assert.equal(logic.hasKnownCost(0), true);
+  const summary = logic.summarizeFinance(
+    [{ id: "milk", cost: null, price: 8, batches: [{ quantity: 4, expiry: "2100-01-01" }] }],
+    [{ productId: "milk", quantity: 2, status: "open" }],
+    [{ type: "receipt", value: null }]
+  );
+  assert.equal(summary.stockAtCost, null);
+  assert.equal(summary.potentialSales, 32);
+  assert.equal(summary.estimatedMargin, null);
+  assert.equal(summary.estimatedDiscountedMargin, null);
+  assert.equal(summary.committedPurchases, null);
+  assert.equal(summary.recordedPurchases, null);
+});
+
 test("custom expiry rules must be ordered and discounts stay within 0 to 100", () => {
   assert.equal(logic.validateRules(logic.defaults), true);
   assert.equal(logic.validateRules({ ...logic.defaults, urgentDays: 3 }), false);

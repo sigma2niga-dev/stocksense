@@ -46,6 +46,10 @@
     }).format(Number(value) || 0);
   }
 
+  function displayCurrency(value) {
+    return value === null || value === undefined ? text("notAvailable") : currency(value);
+  }
+
   function showToast(message) {
     toast.textContent = message;
     toast.classList.add("show");
@@ -55,7 +59,8 @@
 
   function errorMessage(error) {
     const key = ["companyExists", "invalidCredentials", "passwordsMismatch", "fillRequired", "invalidNumber",
-      "invalidDate", "duplicateBarcode", "duplicateProductId", "permissionDenied", "belowCostDenied"].includes(error.message)
+      "invalidDate", "duplicateBarcode", "duplicateProductId", "permissionDenied", "belowCostDenied",
+      "costRequired", "invalidImportFile", "invalidImportHeaders"].includes(error.message)
       ? error.message
       : "writeFailed";
     return text(key);
@@ -100,8 +105,8 @@
       productName: product.name,
       supplierName,
       quantity,
-      unitCost,
-      value: quantity * unitCost,
+      unitCost: window.StockLogic.hasKnownCost(unitCost) ? Number(unitCost) : null,
+      value: window.StockLogic.hasKnownCost(unitCost) ? quantity * Number(unitCost) : null,
       sourceId,
       at: new Date().toISOString()
     });
@@ -207,7 +212,8 @@
     const batches = allBatches();
     const units = batches.reduce((sum, item) => sum + Number(item.batch.quantity), 0);
     const urgent = batches.filter(item => item.status === "urgent" || item.status === "expired");
-    const costValue = batches.reduce((sum, item) => sum + item.batch.quantity * item.product.cost, 0);
+    const costKnown = dataset.products.every(product => window.StockLogic.hasKnownCost(product.cost));
+    const costValue = costKnown ? batches.reduce((sum, item) => sum + item.batch.quantity * Number(item.product.cost), 0) : null;
     const statusCounts = ["safe", "watch", "near", "urgent", "expired"].map(status => ({
       status,
       count: batches.filter(item => item.status === status).length
@@ -225,9 +231,10 @@
       <div class="metric"><strong>${dataset.products.length}</strong><span>${text("productsCount")}</span></div>
       <div class="metric"><strong>${units}</strong><span>${text("unitsOnHand")}</span></div>
       ${statusCounts.map(item => `<div class="metric"><strong>${item.count}</strong><span>${text(item.status)}</span></div>`).join("")}
-      <div class="metric"><strong>${currency(costValue)}</strong><span>${text("stockValue")}</span></div>
+      <div class="metric"><strong>${displayCurrency(costValue)}</strong><span>${text("stockValue")}</span></div>
     </section><section class="panel" style="margin-top:1rem"><div class="panel-heading"><h2>${text("urgentBatches")}</h2>
       <button class="button primary" data-view="expiryAlerts">${text("expiryAlerts")}</button></div>${urgentCards}</section>
+      ${costKnown ? "" : `<p class="notice">${text("costDataIncomplete")}</p>`}
       ${approvalPanel}<p class="footnote">${text("localOnly")}</p>`);
   }
 
@@ -284,8 +291,11 @@
     }).join("");
     const filterStatuses = ["safe", "watch", "near", "urgent", "expired"];
     renderShell(`<section class="panel"><div class="panel-heading"><h2>${text("products")}</h2>
-      <div class="top-actions">${can.changePrice ? `<button class="button primary" data-view="addProduct">＋ ${text("addProduct")}</button>` : ""}
+      <div class="top-actions">${can.changePrice ? `<button class="button primary" data-view="addProduct">＋ ${text("addProduct")}</button>
+        <button class="button secondary" data-action="import-products">${text("importCsv")}</button>
+        <input id="product-import-file" class="hidden" type="file" accept=".csv,text/csv">` : ""}
       <button class="button secondary" data-action="export">${text("exportCsv")}</button></div></div>
+      ${can.changePrice ? `<p class="footnote">${text("importCsvHelp")}</p>` : ""}
       <div class="inventory-filters"><label class="sr-only" for="inventory-search">${text("searchInventory")}</label>
         <input id="inventory-search" type="search" placeholder="${esc(text("searchInventory"))}">
         <label class="sr-only" for="inventory-status">${text("status")}</label>
@@ -413,11 +423,12 @@
       const product = dataset.products.find(item => item.id === order.productId);
       const receivedQuantity = Number(order.receivedQuantity) || 0;
       const remainingQuantity = Math.max(0, order.quantity - receivedQuantity);
-      const unitCost = Number(order.unitCost ?? product?.cost) || 0;
+      const rawUnitCost = order.unitCost ?? product?.cost;
+      const unitCost = window.StockLogic.hasKnownCost(rawUnitCost) ? Number(rawUnitCost) : null;
       return `<div class="card-row"><div><strong>${text("orderNumber")} #${esc(order.number)} · ${esc(product?.name || text("unknown"))}</strong>
         <p>${text("supplier")}: ${esc(dataset.suppliers.find(item => item.id === order.supplierId)?.name || text("unknown"))}</p>
         <p>${text("orderedQty")}: ${esc(order.quantity)} · ${text("receivedQty")}: ${esc(receivedQuantity)} · ${text("remainingQty")}: ${esc(remainingQuantity)}</p>
-        <p>${text("expectedCost")}: ${currency(remainingQuantity * unitCost)}</p>
+        <p>${text("expectedCost")}: ${displayCurrency(unitCost === null ? null : remainingQuantity * unitCost)}</p>
         <span class="badge">${text(order.status === "received" ? "received" : "open")}</span></div>
         ${order.status === "open" && remainingQuantity > 0 && can.receiveGoods ? `<button class="button primary small" data-action="receive" data-id="${esc(order.id)}">${text("receiveGoods")}</button>` : ""}</div>`;
     }).join("");
@@ -448,29 +459,31 @@
     const summary = window.StockLogic.summarizeFinance(dataset.products, dataset.orders, dataset.financialEntries);
     const rows = dataset.products.map(product => {
       const quantity = product.batches.reduce((sum, batch) => sum + batch.quantity, 0);
-      return `<tr><td>${esc(product.name)}</td><td>${quantity}</td><td>${currency(quantity * product.cost)}</td>
-        <td>${currency(quantity * product.price)}</td><td>${currency(quantity * (product.price - product.cost))}</td></tr>`;
+      const costKnown = window.StockLogic.hasKnownCost(product.cost);
+      return `<tr><td>${esc(product.name)}</td><td>${quantity}</td><td>${costKnown ? currency(quantity * Number(product.cost)) : text("notAvailable")}</td>
+        <td>${currency(quantity * product.price)}</td><td>${costKnown ? currency(quantity * (product.price - Number(product.cost))) : text("notAvailable")}</td></tr>`;
     }).join("");
     const entries = dataset.financialEntries.slice().sort((a, b) => b.at.localeCompare(a.at)).map(entry =>
       `<tr><td>${esc(new Date(entry.at).toLocaleDateString())}</td>
         <td>${text(entry.type === "receipt" ? "goodsReceipt" : entry.type === "supplierReturn" ? "supplierReturns" : entry.type === "writeOff" ? "expiredWriteOff" : "unknown")}</td>
         <td>${esc(entry.productName)}</td><td>${esc(entry.supplierName)}</td>
-        <td>${esc(entry.quantity)}</td><td>${currency(entry.value)}</td></tr>`
+        <td>${esc(entry.quantity)}</td><td>${displayCurrency(entry.value)}</td></tr>`
     ).join("");
     renderShell(`<section class="panel"><div class="panel-heading"><h2>${text("finance")}</h2>
       <button class="button secondary" data-action="export">${text("exportCsv")}</button></div>
       <div class="grid">
-        <div class="metric"><strong>${currency(summary.stockAtCost)}</strong><span>${text("inventoryAtCost")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.stockAtCost)}</strong><span>${text("inventoryAtCost")}</span></div>
         <div class="metric"><strong>${currency(summary.potentialSales)}</strong><span>${text("potentialSales")}</span></div>
-        <div class="metric"><strong>${currency(summary.estimatedMargin)}</strong><span>${text("estimatedGrossMargin")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.estimatedMargin)}</strong><span>${text("estimatedGrossMargin")}</span></div>
         <div class="metric"><strong>${currency(summary.discountedPotentialSales)}</strong><span>${text("discountedPotentialSales")}</span></div>
-        <div class="metric"><strong>${currency(summary.estimatedDiscountedMargin)}</strong><span>${text("estimatedDiscountedMargin")}</span></div>
-        <div class="metric"><strong>${currency(summary.committedPurchases)}</strong><span>${text("committedPurchases")}</span></div>
-        <div class="metric"><strong>${currency(summary.recordedPurchases)}</strong><span>${text("recordedPurchases")}</span></div>
-        <div class="metric"><strong>${currency(summary.supplierReturnValue)}</strong><span>${text("supplierReturnValue")}</span></div>
-        <div class="metric"><strong>${currency(summary.writeOffValue)}</strong><span>${text("writeOffValue")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.estimatedDiscountedMargin)}</strong><span>${text("estimatedDiscountedMargin")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.committedPurchases)}</strong><span>${text("committedPurchases")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.recordedPurchases)}</strong><span>${text("recordedPurchases")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.supplierReturnValue)}</strong><span>${text("supplierReturnValue")}</span></div>
+        <div class="metric"><strong>${displayCurrency(summary.writeOffValue)}</strong><span>${text("writeOffValue")}</span></div>
       </div>
-      <p class="notice">${text("financeDisclaimer")} ${text("returnValueDisclaimer")} ${text("salesUnavailable")}</p>
+      <p class="notice">${text("financeDisclaimer")} ${text("returnValueDisclaimer")} ${text("salesUnavailable")}
+        ${dataset.products.some(product => !window.StockLogic.hasKnownCost(product.cost)) ? ` ${text("costDataIncomplete")}` : ""}</p>
       <h3>${text("inventoryBreakdown")}</h3>
       <div class="table-wrap"><table><thead><tr><th>${text("productName")}</th><th>${text("unitsOnHand")}</th><th>${text("stockValue")}</th><th>${text("sellingPrice")}</th><th>${text("margin")}</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="5">${text("noItems")}</td></tr>`}</tbody></table></div>
@@ -645,6 +658,101 @@
     return product;
   }
 
+  async function importProductsFromCsv(file) {
+    if (!can.changePrice) throw new Error("permissionDenied");
+    if (!file?.name?.toLocaleLowerCase().endsWith(".csv")) throw new Error("invalidImportFile");
+    const rows = window.StockLogic.parseCsv(await file.text());
+    if (rows.length < 2) throw new Error("invalidImportFile");
+
+    const headers = rows[0].map(value => value.trim().replace(/^\uFEFF/, "").toLocaleLowerCase());
+    const column = (names, optional = false) => {
+      const index = headers.findIndex(header => names.includes(header));
+      if (index < 0 && !optional) throw new Error("invalidImportHeaders");
+      return index;
+    };
+    const columns = {
+      productId: column(["product id", "productid"]),
+      barcode: column(["plu code", "barcode"]),
+      name: column(["product name", "name"]),
+      quantity: column(["quantity"]),
+      price: column(["mrp (₹)", "mrp", "selling price"]),
+      manufacturingDate: column(["manufacturing date*", "manufacturing date", "mfg date"]),
+      expiry: column(["expiry date*", "expiry date"]),
+      cost: column(["cost price", "cost"], true),
+      category: column(["category"], true)
+    };
+    const productIds = new Set(dataset.products.map(product => (product.productId || product.barcode).toLocaleLowerCase()));
+    const barcodes = new Set(dataset.products.map(product => product.barcode.toLocaleLowerCase()));
+    const imported = [];
+
+    for (const row of rows.slice(1)) {
+      const value = index => index < 0 ? "" : String(row[index] ?? "").trim();
+      const productId = value(columns.productId);
+      const barcode = value(columns.barcode);
+      const name = value(columns.name);
+      if (!productId || !barcode || !name) throw new Error("fillRequired");
+      if (productIds.has(productId.toLocaleLowerCase())) throw new Error("duplicateProductId");
+      if (barcodes.has(barcode.toLocaleLowerCase())) throw new Error("duplicateBarcode");
+
+      const quantity = Number(value(columns.quantity).replace(/,/g, ""));
+      const price = Number(value(columns.price).replace(/[₹,\s]/g, ""));
+      const costText = value(columns.cost);
+      const cost = costText ? Number(costText.replace(/[₹,\s]/g, "")) : null;
+      if (!window.StockLogic.validPositiveNumber(quantity) ||
+          !Number.isFinite(price) || price < 0 ||
+          (cost !== null && (!Number.isFinite(cost) || cost < 0))) throw new Error("invalidNumber");
+
+      const manufacturingDate = value(columns.manufacturingDate);
+      const expiry = value(columns.expiry);
+      for (const date of [manufacturingDate, expiry]) {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+        if (!match) throw new Error("invalidDate");
+        const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+        if (parsed.getUTCFullYear() !== Number(match[1]) ||
+            parsed.getUTCMonth() !== Number(match[2]) - 1 ||
+            parsed.getUTCDate() !== Number(match[3])) throw new Error("invalidDate");
+      }
+      if (manufacturingDate > expiry) throw new Error("invalidDate");
+
+      productIds.add(productId.toLocaleLowerCase());
+      barcodes.add(barcode.toLocaleLowerCase());
+      imported.push({
+        id: crypto.randomUUID(),
+        productId,
+        barcode,
+        name,
+        category: value(columns.category),
+        price,
+        cost,
+        batches: [{
+          id: crypto.randomUUID(),
+          quantity,
+          expiry,
+          manufacturingDate,
+          discountApproved: 0
+        }]
+      });
+    }
+
+    if (!imported.length) throw new Error("invalidImportFile");
+    const message = text("importedProducts").replace("{count}", String(imported.length));
+    const previousProducts = dataset.products;
+    const previousActivities = dataset.activities;
+    dataset.products = previousProducts.concat(imported);
+    recordActivity(message);
+    try {
+      save();
+    } catch (error) {
+      dataset.products = previousProducts;
+      dataset.activities = previousActivities;
+      throw error;
+    }
+    view = "products";
+    render();
+    showToast(message);
+    return imported.length;
+  }
+
   function handleAuth(form) {
     const values = Object.fromEntries(new FormData(form).entries());
     if (Object.values(values).some(value => !String(value).trim())) throw new Error("fillRequired");
@@ -676,6 +784,7 @@
   }
 
   function setPrice(product, price) {
+    if (!window.StockLogic.hasKnownCost(product.cost)) throw new Error("costRequired");
     if (window.StockLogic.isBelowCost(price, product.cost)) {
       if (can.approveBelowCost) {
         product.price = price;
@@ -725,7 +834,7 @@
           productId: product.id,
           quantity,
           receivedQuantity: 0,
-          unitCost: Number(product.cost) || 0,
+          unitCost: window.StockLogic.hasKnownCost(product.cost) ? Number(product.cost) : null,
           expiry,
           status: "open"
         });
@@ -744,7 +853,7 @@
         order.receivedQuantity = (order.receivedQuantity || 0) + quantity;
         if (order.receivedQuantity >= order.quantity) order.status = "received";
         const supplier = dataset.suppliers.find(item => item.id === order.supplierId);
-        const unitCost = Number(order.unitCost ?? product.cost) || 0;
+        const unitCost = order.unitCost ?? product.cost;
         recordFinanceEntry("receipt", product, supplier?.name || text("unknown"), quantity, unitCost, order.id);
         recordActivity(text("receiveGoods"), product.name);
         showToast(text("receivedSuccess"));
@@ -769,7 +878,7 @@
           id: crypto.randomUUID(), productName: product.name, supplierName: supplier?.name || text("unknown"),
           quantity, reason: required(form, "reason"), status: "recorded", at: new Date().toISOString()
         });
-        recordFinanceEntry("supplierReturn", product, supplier?.name || text("unknown"), quantity, Number(product.cost) || 0, dataset.returns[0].id);
+        recordFinanceEntry("supplierReturn", product, supplier?.name || text("unknown"), quantity, product.cost, dataset.returns[0].id);
         recordActivity(text("recordReturn"), product.name);
         showToast(text("returnSuccess"));
         break;
@@ -822,6 +931,7 @@
     const request = dataset.pendingPrices.find(item => item.id === id && item.status === "pending");
     if (!request) throw new Error("fillRequired");
     const product = productById(request.productId);
+    if (!window.StockLogic.hasKnownCost(product.cost)) throw new Error("costRequired");
     if (!window.StockLogic.isBelowCost(request.price, product.cost)) {
       product.price = request.price;
     } else {
@@ -838,6 +948,7 @@
   function approveDiscount(productId, batchId) {
     if (!can.approveDiscount) throw new Error("permissionDenied");
     const product = productById(productId);
+    if (!window.StockLogic.hasKnownCost(product.cost)) throw new Error("costRequired");
     const batch = product.batches.find(item => item.id === batchId);
     if (!batch || batch.discountApproved || batch.discountRejected) throw new Error("fillRequired");
     const { status, discount } = batchMetrics(product, batch);
@@ -887,7 +998,7 @@
     }
     if (!window.confirm(text("confirmWriteOff"))) return;
     const quantity = Number(batch.quantity);
-    recordFinanceEntry("writeOff", product, "", quantity, Number(product.cost) || 0, batch.id);
+    recordFinanceEntry("writeOff", product, "", quantity, product.cost, batch.id);
     product.batches = product.batches.filter(item => item.id !== batch.id);
     recordActivity(text("expiredWriteOff"), `${product.name} · ${quantity}`);
     save();
@@ -907,7 +1018,7 @@
           entry.productName,
           entry.supplierName,
           entry.quantity,
-          entry.value
+          entry.value ?? ""
         ]);
       }
       filename = "stocksense-finance.csv";
@@ -933,7 +1044,7 @@
     } else {
       rows = [[text("barcode"), text("productName"), text("quantity"), text("expiryDate"), text("costPrice"), text("sellingPrice"), text("status")]];
       for (const { product, batch, status } of allBatches()) {
-        rows.push([product.barcode, product.name, batch.quantity, batch.expiry, product.cost, product.price, text(status)]);
+        rows.push([product.barcode, product.name, batch.quantity, batch.expiry, product.cost ?? "", product.price, text(status)]);
       }
       filename = "stocksense-inventory.csv";
     }
@@ -951,7 +1062,18 @@
     else if (event.target.id === "field-expiry") updateProductPreview();
   });
 
-  root.addEventListener("change", event => {
+  root.addEventListener("change", async event => {
+    if (event.target.id === "product-import-file") {
+      try {
+        await importProductsFromCsv(event.target.files[0]);
+      } catch (error) {
+        console.error("Could not import StockSense products.", error);
+        showToast(errorMessage(error));
+      } finally {
+        event.target.value = "";
+      }
+      return;
+    }
     if (event.target.id === "language-select") {
       language = event.target.value;
       try { localStorage.setItem("stocksense:language", language); } catch (error) { console.error("Could not save language preference.", error); }
@@ -1007,6 +1129,9 @@
         authMode = "signin";
         StockBarcode.stop();
         render();
+      } else if (button.dataset.action === "import-products") {
+        if (!can.changePrice) throw new Error("permissionDenied");
+        root.querySelector("#product-import-file").click();
       } else if (button.dataset.action === "add-product") openForm("product");
       else if (button.dataset.action === "add-stock") openForm("stock", button.dataset.id);
       else if (button.dataset.action === "add-supplier") openForm("supplier");
