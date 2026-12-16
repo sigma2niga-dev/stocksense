@@ -162,12 +162,11 @@
     root.innerHTML = `<main class="welcome"><section class="welcome-card">
       <div class="top-actions">${languageSelector()}</div>
       <h1>📦 ${text("appName")}</h1><p>${text("tagline")}</p>
-      <p class="notice">${text("demoWarning")}</p>
       <form id="auth-form" data-mode="${signup ? "signup" : "signin"}">
         <div class="form-grid">${formFields}</div>
         <div class="auth-actions"><button class="button primary" type="submit">${signup ? text("signUp") : text("signIn")}</button>
         <button class="button secondary" type="button" data-action="auth-toggle">${signup ? text("signIn") : text("signUp")}</button></div>
-      </form><p class="footnote">${text("localOnly")}</p>
+      </form>
     </section></main>`;
     document.documentElement.lang = language;
   }
