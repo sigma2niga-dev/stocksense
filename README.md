@@ -41,6 +41,11 @@ https://sigma2niga-dev.github.io/stocksense/
 
 ## Important data limits
 
+The fresh Demo Market account includes 21 products marked `[SAMPLE]`. Their
+manufacturing and expiry dates are simulated, not verified batch dates. Use
+them for demonstration only. On upgrade, these items are added once to the
+Demo Market's browser data; other companies' data is not modified.
+
 This static demo saves company data in the current browser's local storage.
 Accounts and data are not shared across devices and there is no server backup
 or production-grade access control. Do not use it for sensitive or business-

@@ -101,13 +101,31 @@
       });
     }
 
+    const sampleProducts = [
+      ["P003", "02954302", "KAPIVA JUICE AMLA 1L", "Drinks/Juices", 1, 280, "2026-10-01", "2027-03-31"],
+      ["P004", "00031501", "PEPPY CHEESE BALLS 50G", "Crunchy snacks/Wafers", 18, 60, "2026-10-15", "2027-04-15"],
+      ["P005", "00125101", "PEPPY PANJABI TADAKA CORN BALLS 50G", "Crunchy snacks/Wafers", 7, 60, "2026-10-12", "2027-04-12"],
+      ["P006", "00124901", "PIKNIK POPS CHEESE & CHILLI 50G", "Crunchy snacks/Wafers", 4, 60, "2026-10-10", "2027-04-10"],
+      ["P007", "00127601", "PIKNIK POPS JALAPENO 50G", "Crunchy snacks/Wafers", 2, 60, "2026-10-11", "2027-04-11"],
+      ["P008", "03581902", "AMERICANO WAFER CRUNCHY BUTTER SCOTCH 13G", "Crunchy snacks/Wafers", 1, 100, "2026-10-01", "2027-04-01"],
+      ["P009", "03094002", "AMERICANO WAFER CRUNCHY BUTTER SCOTCH 60G", "Crunchy snacks/Wafers", 3, 50, "2026-10-05", "2027-04-05"],
+      ["P010", "03094003", "AMERICANO WAFER CRUNCHY CARAMEL 60G", "Crunchy snacks/Wafers", 8, 50, "2026-10-06", "2027-04-06"],
+      ["P011", "03582102", "AMERICANO WAFER CRUNCHY CHOCOLATE 60G", "Crunchy snacks/Wafers", 1, 50, "2026-10-07", "2027-04-07"],
+      ["P012", "03581702", "AMERICANO WAFER CRUNCHY ORANGE 130G", "Crunchy snacks/Wafers", 1, 100, "2026-09-15", "2027-03-15"],
+      ["P013", "03581402", "AMERICANO WAFER CRUNCHY ORANGE 60G", "Crunchy snacks/Wafers", 3, 50, "2026-10-08", "2027-04-08"],
+      ["P014", "0302402", "AMERICANO WAFER CRUNCHY VANILLA 60G", "Crunchy snacks/Wafers", 1, 50, "2026-10-09", "2027-04-09"],
+      ["P015", "03262902", "COCO ROYAL BASIL SEED BLUEBERRY 290ML", "Drinks/Juices", 2, 99, "2026-10-01", "2027-01-31"],
+      ["P016", "03263202", "COCO ROYAL BASIL SEED STRAWBERRY 290ML", "Drinks/Juices", 2, 99, "2026-10-02", "2027-02-01"],
+      ["P017", "03514901", "COCO ROYAL COCONUT WATER PULP 290ML", "Drinks/Juices", 2, 99, "2026-09-25", "2027-01-25"],
+      ["P018", "01393501", "COCO ROYAL TENDER COCONUT WATER 200ML", "Drinks/Juices", 2, 60, "2026-10-01", "2027-02-01"],
+      ["P023", "02727801", "DOBRA POP GOLI SODA APPLE MOJITO 225ML", "Drinks/Juices", 4, 75, "2026-10-01", "2027-01-01"],
+      ["P024", "02728401", "DOBRA POP GOLI SODA BLUEBERRY 225ML", "Drinks/Juices", 2, 75, "2026-09-25", "2026-12-25"],
+      ["P025", "02729601", "DOBRA POP GOLI SODA GRAPE 225ML", "Drinks/Juices", 1, 75, "2026-09-20", "2026-12-20"],
+      ["P026", "02729501", "DOBRA POP GOLI SODA NIMBU MASALA 225ML", "Drinks/Juices", 4, 75, "2026-09-22", "2026-12-22"],
+      ["P028", "01111102", "INACO JELLY DRINK MANGO 120ML", "Drinks/Juices", 4, 60, "2026-09-01", "2026-12-15"]
+    ];
     if (dataset.products.length === 0) {
       const today = new Date();
-      const expiry = days => {
-        const date = new Date(today);
-        date.setDate(date.getDate() + days);
-        return date.toISOString().slice(0, 10);
-      };
       const supplierId = root.crypto.randomUUID();
       dataset.suppliers = [{
         id: supplierId,
@@ -115,11 +133,22 @@
         phone: "555-0100",
         email: "orders@example.com"
       }];
-      dataset.products = [
-        { id: root.crypto.randomUUID(), barcode: "890100000001", name: "Whole Milk", category: "Dairy", price: 70, cost: 55, batches: [{ id: root.crypto.randomUUID(), quantity: 24, expiry: expiry(12), discountApproved: 0 }] },
-        { id: root.crypto.randomUUID(), barcode: "890100000002", name: "Fresh Bread", category: "Bakery", price: 45, cost: 28, batches: [{ id: root.crypto.randomUUID(), quantity: 18, expiry: expiry(2), discountApproved: 0 }] },
-        { id: root.crypto.randomUUID(), barcode: "890100000003", name: "Strawberries", category: "Produce", price: 180, cost: 120, batches: [{ id: root.crypto.randomUUID(), quantity: 10, expiry: expiry(-1), discountApproved: 0 }] }
-      ];
+      dataset.products = sampleProducts.map(([productId, barcode, name, category, quantity, price, manufacturingDate, expiry]) => ({
+        id: root.crypto.randomUUID(),
+        productId,
+        barcode,
+        name: `[SAMPLE] ${name}`,
+        category: `SAMPLE DATA - ${category}`,
+        price,
+        cost: null,
+        batches: [{
+          id: root.crypto.randomUUID(),
+          quantity,
+          expiry,
+          manufacturingDate,
+          discountApproved: 0
+        }]
+      }));
       dataset.activities = [{
         id: root.crypto.randomUUID(),
         at: today.toISOString(),
@@ -127,6 +156,31 @@
         message: "Demo company data loaded.",
         details: ""
       }];
+    }
+    if (dataset.demoSampleVersion !== 1) {
+      const productIds = new Set(dataset.products.map(product =>
+        String(product.productId || product.barcode || "").toLocaleLowerCase()));
+      const barcodes = new Set(dataset.products.map(product =>
+        String(product.barcode || "").toLocaleLowerCase()));
+      const additions = sampleProducts.filter(([productId, barcode]) =>
+        !productIds.has(productId.toLocaleLowerCase()) && !barcodes.has(barcode.toLocaleLowerCase()));
+      dataset.products.push(...additions.map(([productId, barcode, name, category, quantity, price, manufacturingDate, expiry]) => ({
+        id: root.crypto.randomUUID(),
+        productId,
+        barcode,
+        name: `[SAMPLE] ${name}`,
+        category: `SAMPLE DATA - ${category}`,
+        price,
+        cost: null,
+        batches: [{
+          id: root.crypto.randomUUID(),
+          quantity,
+          expiry,
+          manufacturingDate,
+          discountApproved: 0
+        }]
+      })));
+      dataset.demoSampleVersion = 1;
     }
     save(dataset);
   }
